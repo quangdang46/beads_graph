@@ -196,6 +196,33 @@ fn bd_export_writes_jsonl_to_stdout() {
     assert_eq!(stats.errors, 0);
 }
 
+/// The refresh path hands `bd` absolute paths through `BEADS_DIR` and `-o`.
+/// They must be in a form `bd` can open: on Windows its embedded Dolt opener
+/// rejects the `\\?\` prefix `std::fs::canonicalize` adds.
+#[test]
+fn refresh_materialises_a_missing_jsonl() {
+    let Some(bd) = runnable_bd() else {
+        eprintln!("skipping: no runnable `bd` on PATH");
+        return;
+    };
+    let Some(ws) = Workspace::new("refresh", &bd) else {
+        eprintln!("skipping: `bd init` did not produce a Dolt workspace here");
+        return;
+    };
+    ws.bd(&["create", "Only issue", "-p", "1"]);
+    let beads_dir = ws.path().join(".beads");
+    let issues_path = beads_dir.join("issues.jsonl");
+    assert!(
+        !issues_path.exists(),
+        "test is only meaningful without an issues.jsonl"
+    );
+
+    bv_core::bdcli::export_bd_issues_jsonl(&beads_dir, &issues_path).expect("refresh");
+
+    let jsonl = std::fs::read_to_string(&issues_path).expect("issues.jsonl written");
+    assert!(jsonl.contains("Only issue"), "{jsonl}");
+}
+
 /// A non-workspace directory must produce an error carrying bd's own stderr,
 /// not an empty-but-successful load that would read as "no issues".
 #[test]
