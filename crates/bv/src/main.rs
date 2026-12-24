@@ -1583,6 +1583,28 @@ fn attach_report_origins(
     }
 }
 
+/// Windows has no SIGPIPE, so a closed stdout can only be seen as the
+/// `println!` panic it causes. Exit quietly with the 141 that shells report
+/// on Unix; every other panic, including other stdout failures such as a full
+/// disk, reaches the default hook.
+#[cfg(windows)]
+fn exit_quietly_on_closed_stdout() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<String>()
+            .map_or("", String::as_str);
+        // ERROR_BROKEN_PIPE and ERROR_NO_DATA.
+        if message.starts_with("failed printing to stdout")
+            && (message.ends_with("(os error 109)") || message.ends_with("(os error 232)"))
+        {
+            std::process::exit(141);
+        }
+        default_hook(info);
+    }));
+}
+
 fn main() -> ExitCode {
     // Rust's std runtime installs SIG_IGN for SIGPIPE at startup, so a write
     // to a closed stdout surfaces as a `println!` panic — "failed printing to
@@ -1598,6 +1620,8 @@ fn main() -> ExitCode {
         // handler is installed and nothing is read back.
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    #[cfg(windows)]
+    exit_quietly_on_closed_stdout();
 
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let args = argv::rewrite_args(&raw);
