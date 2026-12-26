@@ -126,9 +126,14 @@ pub fn load_issues_from_bd_export(
 /// only called on the bd/Dolt datasource path where Go does the same.
 pub fn export_bd_issues_jsonl(beads_dir: &Path, issues_path: &Path) -> Result<(), String> {
     let exe = bd_executable().ok_or_else(|| "bd binary not found in PATH".to_string())?;
-    let abs_beads = std::fs::canonicalize(beads_dir).unwrap_or_else(|_| beads_dir.to_path_buf());
-    let abs_issues =
-        std::fs::canonicalize(issues_path).unwrap_or_else(|_| issues_path.to_path_buf());
+    // Go's `filepath.Abs`, not `canonicalize`: the latter adds a `\\?\` prefix
+    // on Windows that bd's embedded Dolt opener rejects, and fails outright
+    // when `issues_path` does not exist yet.
+    let absolute = |p: &Path| {
+        std::path::absolute(p).map_err(|e| format!("cannot resolve {}: {e}", p.display()))
+    };
+    let abs_beads = absolute(beads_dir)?;
+    let abs_issues = absolute(issues_path)?;
     let repo_root = abs_beads
         .parent()
         .map(|p| p.to_path_buf())
