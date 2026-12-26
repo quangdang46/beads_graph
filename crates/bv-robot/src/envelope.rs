@@ -339,7 +339,8 @@ fn tru_path() -> Option<std::path::PathBuf> {
             // Returning `None` here reproduces exactly that: no PATH
             // fallthrough, JSON downgrade — verified against toon-go
             // v0.0.0-20260322013033-4564467a45fb.
-            return is_toon_rust_binary(&resolve_candidate(raw)).then(|| raw.into());
+            let path = resolve_candidate(raw);
+            return is_toon_rust_binary(&path).then_some(path);
         }
     }
     for name in ["tru", "toon"] {
@@ -371,15 +372,36 @@ fn resolve_candidate(raw: &str) -> std::path::PathBuf {
     look_path(raw).unwrap_or(direct)
 }
 
+/// Go `exec.LookPath`: on Windows a bare name is tried with each PATHEXT
+/// extension, since `toon` is installed as `toon.exe`.
 fn look_path(name: &str) -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    let names = if cfg!(windows) {
+        windows_executable_names(name, std::env::var("PATHEXT").ok().as_deref())
+    } else {
+        vec![name.to_string()]
+    };
+    std::env::split_paths(&path)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
+/// File names Windows would execute for `name`, in lookup order. The name
+/// itself counts only when it already has an extension: an extensionless file
+/// (such as the shell shim npm writes beside `toon.cmd`) cannot be spawned.
+fn windows_executable_names(name: &str, pathext: Option<&str>) -> Vec<String> {
+    let pathext = pathext
+        .filter(|exts| !exts.is_empty())
+        .unwrap_or(".com;.exe;.bat;.cmd");
+    let has_extension = name
+        .rfind('.')
+        .is_some_and(|dot| !name[dot..].contains([':', '\\', '/']));
+    let verbatim = has_extension.then(|| name.to_string());
+    let with_extensions = pathext
+        .split(';')
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| format!("{name}.{}", ext.trim_start_matches('.').to_lowercase()));
+    verbatim.into_iter().chain(with_extensions).collect()
 }
 
 /// Go `isToonRustBinary`: a binary qualifies if `--help` mentions the Rust
@@ -637,6 +659,48 @@ mod tests {
         let v = serde_json::to_value(&stats).unwrap();
         assert_eq!(v["valid"], 10);
         assert_eq!(v["warnings"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod look_path_tests {
+    use super::*;
+
+    /// `cmd.exe` is on PATH on every Windows host, and no bare `cmd` is.
+    #[cfg(windows)]
+    #[test]
+    fn bare_name_resolves_to_exe_on_windows() {
+        let found = look_path("cmd").expect("cmd.exe is on PATH");
+        assert!(found.is_file());
+        assert!(found.extension().is_some());
+    }
+
+    #[test]
+    fn windows_names_follow_pathext_order_without_the_bare_name() {
+        assert_eq!(
+            windows_executable_names("toon", Some(".EXE;;CMD")),
+            ["toon.exe", "toon.cmd"]
+        );
+    }
+
+    #[test]
+    fn windows_names_default_when_pathext_is_missing_or_empty() {
+        let want = ["toon.com", "toon.exe", "toon.bat", "toon.cmd"];
+        assert_eq!(windows_executable_names("toon", None), want);
+        assert_eq!(windows_executable_names("toon", Some("")), want);
+    }
+
+    #[test]
+    fn windows_names_try_an_explicit_extension_first() {
+        assert_eq!(
+            windows_executable_names("toon.exe", Some(".EXE")),
+            ["toon.exe", "toon.exe.exe"]
+        );
+        // A dot in a directory is not an extension.
+        assert_eq!(
+            windows_executable_names(r"C:\v1.2\toon", Some(".EXE")),
+            [r"C:\v1.2\toon.exe"]
+        );
     }
 }
 
