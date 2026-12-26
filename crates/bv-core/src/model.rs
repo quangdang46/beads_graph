@@ -396,11 +396,10 @@ pub struct Issue {
     pub priority: i64,
     #[serde(default, rename = "issue_type")]
     pub issue_type: String,
-    /// `bd` spells this `owner` on the wire (`types.Issue.Owner`); the frozen
-    /// model and every Go JSONL spelling use `assignee`. Serde accepts either,
-    /// and still always serialises as `assignee` — an alias widens what is
-    /// accepted without changing what is emitted, so Go parity is untouched.
-    #[serde(default, alias = "owner", skip_serializing_if = "String::is_empty")]
+    /// Who claimed the bead; empty means unclaimed. Not to be confused with
+    /// `bd`'s `owner`, the git author email it stamps on every bead at creation
+    /// (`types.Issue.Owner`). Go bv does not read `owner`, and neither do we.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub assignee: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimated_minutes: Option<i64>,

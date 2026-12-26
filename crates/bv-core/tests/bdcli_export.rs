@@ -80,6 +80,10 @@ impl Workspace {
         let out = std::process::Command::new(&self.1)
             .args(args)
             .current_dir(&self.0)
+            // Pin both identities so a claim is distinguishable from the
+            // `owner` that `bd create` stamps, whatever the host's git config.
+            .env("BEADS_ACTOR", "claimer")
+            .env("GIT_AUTHOR_EMAIL", "owner@example.test")
             .output()
             .expect("bd runs");
         assert!(out.status.success(), "bd {args:?} failed");
@@ -156,13 +160,39 @@ fn dolt_workspace_without_jsonl_loads_through_bd() {
         child,
         "edge points at the right bead"
     );
+}
 
-    // `bd` reports the assignee as `owner`; it must not land empty.
-    assert!(
-        issues.iter().all(|i| !i.assignee.is_empty()),
-        "owner must be folded into assignee, got {:?}",
-        issues.iter().map(|i| &i.assignee).collect::<Vec<_>>()
+/// `bd create` stamps `owner` on every bead; only `--claim` sets `assignee`.
+#[test]
+fn only_a_claimed_bead_loads_with_an_assignee() {
+    let Some(bd) = runnable_bd() else {
+        eprintln!("skipping: no runnable `bd` on PATH");
+        return;
+    };
+    let Some(ws) = Workspace::new("claim", &bd) else {
+        eprintln!("skipping: `bd init` did not produce a Dolt workspace here");
+        return;
+    };
+    ws.bd(&["create", "Claimed", "-p", "1"]);
+    let claimed = ws.first_id();
+    ws.bd(&["update", &claimed, "--claim"]);
+    ws.bd(&["create", "Unclaimed", "-p", "2"]);
+
+    // Precondition: without `owner` on both beads this proves nothing.
+    let raw = ws.bd(&["export", "--all"]);
+    assert_eq!(
+        raw.matches(r#""owner":"owner@example.test""#).count(),
+        2,
+        "expected bd to stamp owner on both beads: {raw}"
     );
+
+    let (issues, stats) = bv_core::discovery::load_issues_from_repo(ws.path()).expect("load");
+    assert_eq!(stats.errors, 0);
+    assert_eq!(issues.len(), 2, "both issues visible");
+    for issue in &issues {
+        let want = if issue.id == claimed { "claimer" } else { "" };
+        assert_eq!(issue.assignee, want, "{}", issue.title);
+    }
 }
 
 /// `bd export --all` writes to stdout with no `-o`. If that ever regressed to

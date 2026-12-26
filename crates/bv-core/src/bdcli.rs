@@ -325,14 +325,14 @@ fn collect_with_timeout(
 mod tests {
     use super::*;
 
-    /// A `bd export --all` capture: two issues joined by one `blocks` edge,
-    /// field-for-field the shape `cmd/bd/export.go:226-229` emits. Pins the
-    /// contract this reader relies on — edges inlined on the issue record as
-    /// raw rows, `_type` discriminator present, `owner` (not `assignee`).
+    /// Two issues joined by one `blocks` edge, in the shape `bd export --all`
+    /// emits (`cmd/bd/export.go:226-229`). Pins the contract this reader relies
+    /// on — edges inlined on the issue record as raw rows, `_type` discriminator
+    /// present, `owner` on every bead and `assignee` only on the claimed one.
     const EXPORT_JSONL: &str = concat!(
         r#"{"_type":"issue","id":"test-9ix","title":"Root feature","status":"open","priority":1,"issue_type":"task","owner":"dev@example.test","created_at":"2026-10-05T01:50:10Z","created_by":"tester","updated_at":"2026-10-05T01:50:10Z","dependency_count":0,"dependent_count":0,"comment_count":0}"#,
         "\n",
-        r#"{"_type":"issue","id":"test-303","title":"Task B","status":"open","priority":2,"issue_type":"task","owner":"dev@example.test","created_at":"2026-10-05T01:50:26Z","created_by":"tester","updated_at":"2026-10-05T01:50:26Z","dependencies":[{"issue_id":"test-303","depends_on_id":"test-9ix","type":"blocks","created_at":"2026-10-05T01:50:43Z","created_by":"tester","metadata":"{}"}],"dependency_count":1,"dependent_count":0,"comment_count":0}"#,
+        r#"{"_type":"issue","id":"test-303","title":"Task B","status":"in_progress","priority":2,"issue_type":"task","assignee":"tester","owner":"dev@example.test","created_at":"2026-10-05T01:50:26Z","created_by":"tester","updated_at":"2026-10-05T01:50:26Z","dependencies":[{"issue_id":"test-303","depends_on_id":"test-9ix","type":"blocks","created_at":"2026-10-05T01:50:43Z","created_by":"tester","metadata":"{}"}],"dependency_count":1,"dependent_count":0,"comment_count":0}"#,
         "\n",
     );
 
@@ -363,13 +363,13 @@ mod tests {
         assert!(dep.created_at.as_deref().is_some_and(|t| !t.is_empty()));
     }
 
-    /// `bd` reports the assignee as `owner`; the frozen model calls it
-    /// `assignee`. Without the alias this is silently empty and every
-    /// assignee-keyed robot command loses its grouping.
+    /// `bd` stamps `owner` on every bead; only a claimed one has `assignee`.
     #[test]
-    fn bd_owner_lands_in_assignee() {
+    fn only_the_claimed_bead_has_an_assignee() {
         let (issues, _) = parse(EXPORT_JSONL.as_bytes());
-        assert!(issues.iter().all(|i| i.assignee == "dev@example.test"));
+        let assignee = |id: &str| &issues.iter().find(|i| i.id == id).expect("issue").assignee;
+        assert_eq!(assignee("test-9ix"), "");
+        assert_eq!(assignee("test-303"), "tester");
     }
 
     /// Keys bd emits that the model does not carry (`dependency_count`,
