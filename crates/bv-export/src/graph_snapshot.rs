@@ -759,6 +759,30 @@ fn render_png(layout: &LayoutResult) -> Canvas {
 /// [`crate::raster`] directly.
 pub type SnapshotPath = Path;
 
+/// The three graph metrics the snapshot layout reads, detached from
+/// `bv_analysis` so both exporters can share one shape.
+///
+/// [`save_graph_snapshot`] takes a `&GraphStats` directly, because that is what
+/// the analyzer produces. The interactive export needs nine more metrics that
+/// `GraphStats` does not carry, so it uses this plus
+/// [`crate::graph_interactive::GraphSnapshotMetricsExtras`].
+#[derive(Debug, Clone, Default)]
+pub struct GraphSnapshotMetrics {
+    pub pagerank: std::collections::BTreeMap<String, f64>,
+    pub betweenness: std::collections::BTreeMap<String, f64>,
+    pub critical_path: std::collections::BTreeMap<String, f64>,
+}
+
+impl From<&GraphStats> for GraphSnapshotMetrics {
+    fn from(stats: &GraphStats) -> Self {
+        Self {
+            pagerank: stats.pagerank.clone(),
+            betweenness: stats.betweenness.clone(),
+            critical_path: stats.critical_path.clone(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1098,29 +1122,5 @@ mod tests {
         opts.path = target.clone();
         save_graph_snapshot(opts, Some(&stats(&[], &[], &[]))).expect("save");
         assert!(target.with_extension("svg").exists());
-    }
-}
-
-/// The three graph metrics the snapshot layout reads, detached from
-/// `bv_analysis` so both exporters can share one shape.
-///
-/// [`save_graph_snapshot`] takes a `&GraphStats` directly, because that is what
-/// the analyzer produces. The interactive export needs nine more metrics that
-/// `GraphStats` does not carry, so it uses this plus
-/// [`crate::graph_interactive::GraphSnapshotMetricsExtras`].
-#[derive(Debug, Clone, Default)]
-pub struct GraphSnapshotMetrics {
-    pub pagerank: std::collections::BTreeMap<String, f64>,
-    pub betweenness: std::collections::BTreeMap<String, f64>,
-    pub critical_path: std::collections::BTreeMap<String, f64>,
-}
-
-impl From<&GraphStats> for GraphSnapshotMetrics {
-    fn from(stats: &GraphStats) -> Self {
-        Self {
-            pagerank: stats.pagerank.clone(),
-            betweenness: stats.betweenness.clone(),
-            critical_path: stats.critical_path.clone(),
-        }
     }
 }
