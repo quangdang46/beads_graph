@@ -140,13 +140,9 @@ struct RawIssue {
         deserialize_with = "crate::model::de_null_default"
     )]
     issue_type: String,
-    /// `bd` emits the assignee as `owner`; Go's JSONL and the frozen model
-    /// both spell it `assignee`. Accept either — see `model::Issue::assignee`.
-    #[serde(
-        default,
-        alias = "owner",
-        deserialize_with = "crate::model::de_null_default"
-    )]
+    /// Who claimed the bead. `bd` also writes `owner`; see
+    /// `model::Issue::assignee` for why that is not read here.
+    #[serde(default, deserialize_with = "crate::model::de_null_default")]
     assignee: String,
     #[serde(default, rename = "estimated_minutes")]
     estimated_minutes: Option<i64>,
@@ -639,6 +635,31 @@ mod tests {
         assert_eq!(issues[0].priority, 0);
         assert!(issues[0].labels.is_empty());
         assert_eq!(stats.errors, 0);
+    }
+
+    /// `owner` (who the bead is attributed to) and `assignee` (who claimed it)
+    /// are separate `bd` fields: only `assignee` may mark a bead as claimed,
+    /// and a bead carrying both must not be rejected as a duplicate field.
+    #[test]
+    fn owner_is_not_the_assignee() {
+        for (fields, want) in [
+            (r#""owner":"me@x.test""#, ""),
+            (r#""assignee":"me""#, "me"),
+            (r#""assignee":"me","owner":"me@x.test""#, "me"),
+            (r#""owner":"me@x.test","assignee":"me""#, "me"),
+        ] {
+            let line = format!(
+                r#"{{"id":"A-1","title":"T","status":"open","issue_type":"task",{fields}}}"#
+            );
+
+            let (issues, stats, warnings) = parse(&line);
+            assert_eq!(stats.errors, 0, "{fields}: {warnings:?}");
+            assert!(warnings.is_empty(), "{fields}: {warnings:?}");
+            assert_eq!(issues[0].assignee, want, "loader: {fields}");
+
+            let issue: Issue = serde_json::from_str(&line).expect(fields);
+            assert_eq!(issue.assignee, want, "model: {fields}");
+        }
     }
 
     #[test]
